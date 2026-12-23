@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner-animated.svg" alt="PixelRank — free SEO audits from public signals" width="100%">
+  <img src="assets/banner-animated.svg?v=2" alt="PixelRank — free SEO audits from public signals" width="100%">
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@ If a number needs paid data (search volume, backlinks, rank position),
 PixelRank says so instead of guessing.
 
 <p align="center">
-  <img src="assets/demo-animated.svg" alt="Animated PixelRank terminal demo" width="100%">
+  <img src="assets/demo-animated.svg?v=2" alt="Animated PixelRank terminal demo" width="100%">
 </p>
 
 ## Contents
@@ -84,7 +84,7 @@ the point:
 ## How it works
 
 <p align="center">
-  <img src="assets/architecture.svg" alt="How PixelRank works" width="100%">
+  <img src="assets/architecture.svg?v=2" alt="How PixelRank works" width="100%">
 </p>
 
 PixelRank fetches the homepage plus `robots.txt`, `sitemap.xml`, and

@@ -15,9 +15,9 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 <g font-size="27">
 <text class="line l1" x="56" y="125" fill="#67e8f9">$ python3 pixelrank.py audit https://example.com</text>
 <text class="line l2" x="56" y="185" fill="#f8fafc"># PixelRank SEO Audit — https://example.com</text>
-<text class="line l3" x="56" y="240" fill="#a78bfa">Score: 87/100 · 23 checks · fix list included</text>
+<text class="line l3" x="56" y="240" fill="#a78bfa">Score: 35/100 · 23 checks · fix list included</text>
 <text class="line l4" x="56" y="310" fill="#67e8f9">$ python3 pixelrank.py keywords "seo tools"</text>
-<text class="line l5" x="56" y="370" fill="#f8fafc">21 keyword ideas, clustered by search intent</text>
+<text class="line l5" x="56" y="370" fill="#f8fafc">Keyword ideas, clustered by search intent</text>
 <text class="line l6" x="56" y="440" fill="#34d399">No API key. No paid plan. Public signals only.</text>
 <rect class="cursor" x="56" y="465" width="16" height="30" fill="#67e8f9"/>
 </g></svg>
