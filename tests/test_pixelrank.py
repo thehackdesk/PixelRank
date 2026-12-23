@@ -1,5 +1,5 @@
 """Offline tests for PixelRank — network is mocked, no live requests."""
-import sys, unittest
+import gzip, sys, unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -201,3 +201,19 @@ class TestSkillCopy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGzipSitemap(unittest.TestCase):
+    def test_gzipped_sitemap_decodes_and_audits(self):
+        raw = gzip.compress(b"<urlset><url><loc>https://example.com/</loc></url></urlset>")
+        self.assertIn("<urlset", pixelrank.decode(raw, {}))
+        def fake(url, timeout=20):
+            if url.endswith("/sitemap.xml.gz"):
+                return {"url": url, "status": 200, "headers": {}, "body": pixelrank.decode(raw, {}), "ms": 5}
+            if url.endswith("/sitemap.xml"):
+                return {"url": url, "status": 404, "headers": {}, "body": "not found", "ms": 5}
+            return fake_fetch(url, timeout)
+        with patch.object(pixelrank, "fetch", side_effect=fake):
+            r = pixelrank.audit("https://example.com")
+        check = next(c for c in r["checks"] if c["check"] == "sitemap.xml")
+        self.assertTrue(check["pass"])

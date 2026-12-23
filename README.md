@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/API_key-not_required-f472b6" alt="No API key required">
   <img src="https://img.shields.io/badge/dependencies-none-94a3b8" alt="No dependencies">
   <img src="https://img.shields.io/badge/checks-23-22d3ee" alt="23 checks">
-  <img src="https://img.shields.io/badge/tests-27%2F27-34d399" alt="Tests 27/27">
+  <img src="https://img.shields.io/badge/tests-28%2F28-34d399" alt="Tests 28/28">
 </p>
 
 <p align="center"><strong>Audit any site's SEO from public signals — free, legal, and with no API key.</strong></p>

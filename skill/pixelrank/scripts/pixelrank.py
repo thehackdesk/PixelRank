@@ -6,7 +6,7 @@ pages (robots.txt / sitemap.xml / llms.txt / HTML / headers) plus public
 autocomplete (Google Suggest). Python standard library only.
 Commands: audit, crawl, compare, keywords, cluster
 """
-import argparse, html, json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request, urllib.error
+import argparse, gzip, html, json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request, urllib.error
 from html.parser import HTMLParser
 
 UA = "Mozilla/5.0 (compatible; PixelRank/1.0; +own-site-audit)"
@@ -16,6 +16,9 @@ def decode(body, headers):
     ctype = next((v for k, v in headers.items() if k.lower() == "content-type"), "")
     m = re.search(r"charset=[\"']?([\w.:-]+)", ctype, re.I) or \
         re.search(r"<meta[^>]+charset=[\"']?([\w.:-]+)", body[:4096].decode("latin-1"), re.I)
+    if body[:2] == b"\x1f\x8b":  # gzipped sitemap (.xml.gz)
+        try: body = gzip.decompress(body)[:2_000_000]
+        except Exception: pass
     name = m.group(1).lower() if m else "utf-8"
     if name in ("utf-8", "utf8"): name = "utf-8-sig"
     try: return body.decode(name, "replace").removeprefix("\ufeff")
@@ -193,7 +196,7 @@ def audit(url):
     declared=re.findall(r"^\s*sitemap:\s*(\S+)", robots_txt, re.I|re.M)
     def is_sitemap(res): return res["status"]==200 and ("<urlset" in res["body"] or "<sitemapindex" in res["body"])
     if not is_sitemap(sitemap):
-        for loc in declared[:3]:
+        for loc in declared[:3] + ["/sitemap.xml.gz"]:
             found=fetch(urllib.parse.urljoin(origin+"/", loc))
             if is_sitemap(found): sitemap=found; break
     words=count_words(" ".join(p.text))
@@ -316,7 +319,7 @@ def sitemap_pages(site, limit):
     base=urllib.parse.urlparse(ascii_url(site)); origin=f"{base.scheme}://{base.netloc}"
     robots=fetch(origin+"/robots.txt")
     declared=re.findall(r"^\s*sitemap:\s*(\S+)", robots["body"] if robots["status"]==200 else "", re.I|re.M)
-    queue=[urllib.parse.urljoin(origin+"/", d) for d in declared[:3]] or [origin+"/sitemap.xml"]
+    queue=[urllib.parse.urljoin(origin+"/", d) for d in declared[:3]] or [origin+"/sitemap.xml", origin+"/sitemap.xml.gz"]
     pages, seen, fetched = [site], {site.rstrip("/")}, 0
     while queue and len(pages)<limit and fetched<10:
         res=fetch(queue.pop(0)); fetched+=1

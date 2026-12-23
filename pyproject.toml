@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pixelrank"
-version = "1.0.0"
+version = "1.1.0"
 description = "Free, legal SEO audits from public signals only — no API key, no paid plan."
 readme = "README.md"
 requires-python = ">=3.10"
