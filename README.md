@@ -155,4 +155,4 @@ only — no paid-data scraping, no bypasses, no invented metrics.
 
 ## License
 
-[MIT](LICENSE) © 2026 thehackdesk
+[MIT](LICENSE) © thehackdesk
