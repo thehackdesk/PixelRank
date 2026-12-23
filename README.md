@@ -88,9 +88,8 @@ Every failed check comes with a concrete fix, in priority order.
 
 ## Example output
 
-A real audit of the intentionally minimal `example.com` placeholder,
-run on 2026-12-23 — a low score is expected there, and the fix list is
-the point:
+A real audit of the intentionally minimal `example.com` placeholder —
+a low score is expected there, and the fix list is the point:
 
 | Site | Score | Words | Schema | Fixes |
 |---|---:|---:|---|---:|
