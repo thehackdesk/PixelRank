@@ -150,5 +150,54 @@ class TestSitemapAndUrl(unittest.TestCase):
         self.assertEqual(seen[0], "https://httpbin.org")
         self.assertNotIn("https://example.com/map.xml.gz", seen)
 
+class TestLanguagesAndFeatures(unittest.TestCase):
+    def test_intent_in_many_languages(self):
+        cases = {"এসইও কিভাবে করে": "question", "seo tools দাম": "transactional", "mejor herramienta seo": "comparison",
+                 "सबसे अच्छा नहीं बनाम": "comparison", "seo ما هو سعر": "transactional", "SEO 如何优化": "question",
+                 "seo services near me": "local", "বাগান পরিচর্যা": "informational"}
+        for phrase, expected in cases.items():
+            self.assertEqual(pixelrank.intent(phrase), expected, phrase)
+
+    def test_word_count_without_spaces(self):
+        self.assertEqual(pixelrank.count_words("搜索引擎优化" * 100), 300)
+        self.assertEqual(pixelrank.count_words("আমি বাংলায় লিখি ।"), 3)
+
+    def test_declared_charset(self):
+        body = "<title>Привет</title>".encode("cp1251")
+        self.assertIn("Привет", pixelrank.decode(body, {"Content-Type": "text/html; charset=windows-1251"}))
+        self.assertIn("Привет", pixelrank.decode(b'<meta charset="windows-1251">' + body, {}))
+        self.assertIn("x", pixelrank.decode(b"x", {"content-type": "text/html; charset=nope"}))
+
+    def test_non_ascii_domain(self):
+        self.assertEqual(pixelrank.ascii_url("https://bücher.de/ä"), "https://xn--bcher-kva.de/%C3%A4")
+
+    def test_robots_none_is_noindex(self):
+        self.assertFalse(check(run_audit('<meta name="robots" content="none">'), "Robots meta")["pass"])
+
+    def test_unclosed_svg_keeps_text(self):
+        self.assertEqual(run_audit("<svg><path><p>hello world</p>")["words"], 2)
+
+    def test_html_report_escapes_site_text(self):
+        out = pixelrank.report_html([run_audit("<title>&lt;script&gt;x&lt;/script&gt;</title>")])
+        self.assertNotIn("<script>", out)
+
+    def test_crawl_stays_on_host_and_respects_limit(self):
+        locs = "".join(f"<url><loc>https://example.com/{i}</loc></url>" for i in range(9))
+        sitemap = "<urlset><url><loc>https://other.org/x</loc></url>" + locs + "</urlset>"
+        def fake(url, timeout=20):
+            body = sitemap if url.endswith("sitemap.xml") else ""
+            return {"url": url, "status": 200, "headers": {}, "body": body, "ms": 1}
+        with patch.object(pixelrank, "fetch", side_effect=fake):
+            pages = pixelrank.sitemap_pages("https://example.com", 4)
+        self.assertEqual(len(pages), 4)
+        self.assertFalse([p for p in pages if "other.org" in p])
+
+class TestSkillCopy(unittest.TestCase):
+    def test_skill_script_matches_main_script(self):
+        root = Path(__file__).resolve().parent.parent
+        copy = root / "skill" / "pixelrank" / "scripts" / "pixelrank.py"
+        self.assertEqual(copy.read_bytes(), (root / "pixelrank.py").read_bytes(),
+                         "run: cp pixelrank.py skill/pixelrank/scripts/")
+
 if __name__ == "__main__":
     unittest.main()

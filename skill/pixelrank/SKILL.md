@@ -9,12 +9,14 @@ Run the bundled script (Python 3.10+, no dependencies). Paths are relative to th
 
 ```bash
 python3 scripts/pixelrank.py audit https://SITE
+python3 scripts/pixelrank.py crawl https://SITE --pages 20
 python3 scripts/pixelrank.py compare https://SITE https://OTHER
 python3 scripts/pixelrank.py keywords "seed phrase" --lang en
 python3 scripts/pixelrank.py cluster "keyword one" "keyword two"
 ```
 
-Add `--json` to `audit` for structured output, or `--out report.md` to save it.
+Add `--json` to `audit` for structured output, or `--out report.md` / `report.html` to save it.
+For `keywords`, set `--lang` to the language of the seed phrase (bn, hi, es, ar ...).
 
 ## Reporting
 
@@ -28,5 +30,5 @@ Add `--json` to `audit` for structured output, or `--out report.md` to save it.
 - If the script cannot reach the site, say so and ask the user to run the command themselves and paste the output. Never guess results.
 - `keywords` returns an empty list when Google Suggest is unreachable; report that as a failed lookup.
 - Do not invent search volume, difficulty, backlinks or rankings. For real queries point to Google Search Console.
-- The audit covers the homepage HTML only; JavaScript-rendered content may be missed.
+- `audit` covers one page; use `crawl` for several. Both read static HTML only; JavaScript-rendered content may be missed.
 - The score is this tool's own checklist, not a Google ranking score.

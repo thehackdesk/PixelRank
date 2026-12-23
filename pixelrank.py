@@ -4,12 +4,33 @@
 No paid data, no API key, no bypass. Sources: the target site's own public
 pages (robots.txt / sitemap.xml / llms.txt / HTML / headers) plus public
 autocomplete (Google Suggest). Python standard library only.
-Commands: audit, compare, keywords, cluster
+Commands: audit, crawl, compare, keywords, cluster
 """
-import argparse, json, re, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
+import argparse, html, json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request, urllib.error
 from html.parser import HTMLParser
 
 UA = "Mozilla/5.0 (compatible; PixelRank/1.0; +own-site-audit)"
+
+def decode(body, headers):
+    """Decode a page using its declared charset (header, then meta), else UTF-8."""
+    ctype = next((v for k, v in headers.items() if k.lower() == "content-type"), "")
+    m = re.search(r"charset=[\"']?([\w.:-]+)", ctype, re.I) or \
+        re.search(r"<meta[^>]+charset=[\"']?([\w.:-]+)", body[:4096].decode("latin-1"), re.I)
+    name = m.group(1).lower() if m else "utf-8"
+    if name in ("utf-8", "utf8"): name = "utf-8-sig"
+    try: return body.decode(name, "replace").removeprefix("\ufeff")
+    except LookupError: return body.decode("utf-8-sig", "replace")
+
+def ascii_url(url):
+    """Turn a non-ASCII domain and path into the form that can be requested."""
+    u = urllib.parse.urlsplit(url)
+    netloc = u.netloc
+    if not netloc.isascii():
+        host = u.hostname.encode("idna").decode("ascii")
+        netloc = host + (f":{u.port}" if u.port else "")
+    safe = "/%:@!$&'()*+,;=-._~?"
+    return urllib.parse.urlunsplit((u.scheme, netloc, urllib.parse.quote(u.path, safe=safe),
+                                    urllib.parse.quote(u.query, safe=safe), ""))
 
 def fetch(url, timeout=20):
     """Fetch once with urllib; use curl only if that did not return a usable page."""
@@ -24,7 +45,8 @@ def _fetch_curl(url, timeout=20):
     try:
         out = subprocess.run(["curl", "-sL", "-A", UA, "-D", "-", "-w", "\n__META__%{http_code} %{url_effective}",
                               "--max-time", str(timeout), url], capture_output=True, timeout=timeout+5)
-        txt, _, meta = out.stdout.decode("utf-8", "ignore").rpartition("\n__META__")
+        txt, _, meta = out.stdout.decode("latin-1").rpartition("\n__META__")
+        meta = meta.encode("latin-1").decode("utf-8", "replace")
         status, _, final = meta.partition(" ")
         headers = {}
         # skip every header block (redirects, proxy CONNECT); keep the last one
@@ -34,7 +56,7 @@ def _fetch_curl(url, timeout=20):
             head, txt = txt[:m.start()], txt[m.end():]
             headers = {k.strip(): v.strip() for k, v in
                        (line.split(":", 1) for line in head.splitlines()[1:] if ":" in line)}
-        return {"url": final or url, "status": int(status or 0), "headers": headers, "body": txt.removeprefix("\ufeff"),
+        return {"url": final or url, "status": int(status or 0), "headers": headers, "body": decode(txt.encode("latin-1"), headers),
                 "ms": round((time.time()-t0)*1000)}
     except Exception as e:
         return {"url": url, "status": 0, "headers": {}, "body": "", "ms": round((time.time()-t0)*1000), "error": str(e)}
@@ -48,12 +70,30 @@ def _fetch_urllib(url, timeout=20):
             try: body = r.read(2_000_000)
             except Exception as e: body, partial = getattr(e, "partial", b"") or b"", True
             return {"url": r.geturl(), "status": r.status, "headers": dict(r.headers), "partial": partial,
-                    "body": body.decode("utf-8-sig", "ignore"), "ms": round((time.time()-t0)*1000)}
+                    "body": decode(body, dict(r.headers)), "ms": round((time.time()-t0)*1000)}
     except urllib.error.HTTPError as e:
         return {"url": url, "status": e.code, "headers": dict(e.headers or {}),
-                "body": e.read(200_000).decode("utf-8", "ignore") if e.fp else "", "ms": round((time.time()-t0)*1000)}
+                "body": decode(e.read(200_000), dict(e.headers or {})) if e.fp else "", "ms": round((time.time()-t0)*1000)}
     except Exception as e:
         return {"url": url, "status": 0, "headers": {}, "body": "", "ms": round((time.time()-t0)*1000), "error": str(e)}
+
+# scripts written without spaces between words: (character class, typical characters per word)
+UNSPACED = [("\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff", 2), ("\u0e00-\u0eff", 4),
+            ("\u1000-\u109f", 4), ("\u1780-\u17ff", 4)]
+
+def count_words(text):
+    """Word count; an estimate for Chinese, Japanese, Thai, Lao, Burmese and Khmer."""
+    total = 0
+    for chars, per_word in UNSPACED:
+        n = len(re.findall(f"[{chars}]", text))
+        if n:
+            total += round(n / per_word)
+            text = re.sub(f"[{chars}]", " ", text)
+    return total + sum(1 for w in text.split() if any(ch.isalnum() for ch in w))
+
+def width(text):
+    """Display width: CJK full-width characters take twice the room in search results."""
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
 
 class P(HTMLParser):
     SKIP = ("script", "style", "noscript", "template", "svg")
@@ -78,10 +118,13 @@ class P(HTMLParser):
             if "alt" not in a: self.imgs_no_alt+=1
             elif self._h1: self.h1[-1]+=a["alt"]
         if tag=="script" and a.get("type","").lower()=="application/ld+json": self._j=True; self._jb=""
-        if tag in self.SKIP: self._skip.append(tag)
+        # like browsers, leave an unclosed <svg> when ordinary page content starts
+        if tag in ("p","div","h1","h2","h3","ul","ol","table") and "svg" in self._skip and "foreignobject" not in self._skip:
+            del self._skip[self._skip.index("svg"):]
+        if tag in self.SKIP or (tag=="foreignobject" and "svg" in self._skip): self._skip.append(tag)
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
-        if tag in self.SKIP: self._skip.pop()
+        if tag in self.SKIP and self._skip: self._skip.pop()
     def handle_endtag(self, tag):
         if tag=="title": self._t=False
         if tag=="h1" and self._h1:
@@ -116,15 +159,22 @@ def robots_blocks(robots, bot):
     return any(k=="disallow" and v in ("/", "/*") for k, v in rules) and ("allow", "/") not in rules
 
 def _host(netloc):
-    return netloc.lower().removeprefix("www.")
+    netloc=netloc.lower()
+    if not netloc.isascii():
+        try: netloc=netloc.encode("idna").decode("ascii")
+        except UnicodeError: pass
+    return netloc.removeprefix("www.")
 
 class AuditError(Exception):
     pass
 
 def audit(url):
     if "://" not in url: url="https://"+url
-    base=urllib.parse.urlparse(url); origin=f"{base.scheme}://{base.netloc}"
-    home=fetch(url); p=P()
+    try:
+        target=ascii_url(url); base=urllib.parse.urlparse(target); origin=f"{base.scheme}://{base.netloc}"
+    except (ValueError, UnicodeError) as e:
+        raise AuditError(f"could not audit {url}: invalid URL ({e})")
+    home=fetch(target); p=P()
     if not 200 <= home["status"] < 300:
         why = f"HTTP {home['status']}" if home["status"] else home.get("error", "no response")
         raise AuditError(f"could not audit {url}: {why}")
@@ -146,26 +196,26 @@ def audit(url):
         for loc in declared[:3]:
             found=fetch(urllib.parse.urljoin(origin+"/", loc))
             if is_sitemap(found): sitemap=found; break
-    words=len(" ".join(p.text).split())
+    words=count_words(" ".join(p.text))
     schema_types=[]
     for j in p.jsonld:
         items=j if isinstance(j,list) else [j]
         for it in items:
             if isinstance(it,dict):
                 if it.get("_invalid"): schema_types.append("INVALID")
-                elif it.get("@type"): schema_types.append(str(it["@type"]))
+                elif it.get("@type"): schema_types.extend(map(str, it["@type"] if isinstance(it["@type"], list) else [it["@type"]]))
                 for g in it.get("@graph",[]) if isinstance(it.get("@graph"),list) else []:
-                    if isinstance(g,dict) and g.get("@type"): schema_types.append(str(g["@type"]))
+                    if isinstance(g,dict) and g.get("@type"): schema_types.extend(map(str, g["@type"] if isinstance(g["@type"], list) else [g["@type"]]))
     checks=[]
     def c(name, ok, detail, fix=""):
         checks.append({"check":name,"pass":bool(ok),"detail":detail,"fix":fix if not ok else ""})
     c("HTTPS", base.scheme=="https", base.scheme, "Serve over HTTPS")
     c("Status 200", home["status"]==200, str(home["status"]), "Fix homepage status")
-    c("Title 30-65 chars", 30<=len(p.title.strip())<=65, f"{len(p.title.strip())}: {p.title.strip()[:80]}", "Title 50-60 chars, keyword first")
+    c("Title 30-65 chars", 30<=width(p.title.strip())<=65, f"{width(p.title.strip())}: {p.title.strip()[:80]}", "Title 50-60 chars, keyword first")
     desc=p.meta.get("description","")
-    c("Meta description 70-170", 70<=len(desc)<=170, f"{len(desc)} chars", "Write 120-160 char description")
+    c("Meta description 70-170", 70<=width(desc)<=170, f"{width(desc)} chars", "Write 120-160 char description")
     c("Canonical", bool(p.canonical), p.canonical or "missing", "Add self canonical")
-    c("Robots meta indexable", "noindex" not in p.meta.get("robots","").lower(), p.meta.get("robots","(none)"), "Remove noindex if launch ready")
+    c("Robots meta indexable", not {"noindex","none"} & set(re.split(r"[\s,]+", p.meta.get("robots","").lower())), p.meta.get("robots","(none)"), "Remove noindex if launch ready")
     c("Open Graph", bool(p.meta.get("og:title") and p.meta.get("og:image")), p.meta.get("og:title","missing"), "Add og:title/description/image")
     c("Twitter card", bool(p.meta.get("twitter:card")), p.meta.get("twitter:card","missing"), "Add twitter:card")
     h1=[h for h in p.h1 if h]
@@ -197,47 +247,131 @@ def audit(url):
             "fixes":[x for x in checks if not x["pass"]]}
 
 def report_md(r):
+    cell=lambda v: " ".join(str(v).split()).replace("|","\\|")
     lines=[f"# PixelRank SEO Audit — {r['url']}","",f"**Score: {r['score']}/100** · status {r['status']} · {r['ms']}ms · {r['words']} words","",
            f"- Title: {r['title']}","- Schema: "+(", ".join(r["schema"]) or "none"),"",
            "| Check | Result | Detail |","|---|---|---|"]
     for x in r["checks"]:
-        lines.append(f"| {x['check']} | {'✅' if x['pass'] else '❌'} | {x['detail']} |")
+        lines.append(f"| {x['check']} | {'✅' if x['pass'] else '❌'} | {cell(x['detail'])} |")
     lines+=["","## Fix list (priority)"]
     lines+=[f"- **{x['check']}**: {x['fix']}" for x in r["fixes"]] or ["- No fixes needed 🎉"]
     lines+=["","_PixelRank uses free public sources only: the site's own public pages and headers. Paid volume/backlink data is not included — use Google Search Console (free, for your own site) for that._"]
     return "\n".join(lines)
 
+SUFFIXES={
+    "en":["how","best","vs","price","guide","tutorial","pdf","free"],
+    "bn":["কিভাবে","সেরা","বনাম","দাম","গাইড","ফ্রি"],
+    "hi":["कैसे","सबसे अच्छा","बनाम","कीमत","गाइड","मुफ्त"],
+    "es":["cómo","mejor","vs","precio","guía","gratis"],
+    "fr":["comment","meilleur","vs","prix","guide","gratuit"],
+    "de":["wie","beste","vs","preis","anleitung","kostenlos"],
+    "pt":["como","melhor","vs","preço","guia","grátis"],
+    "id":["cara","terbaik","vs","harga","panduan","gratis"],
+    "ar":["كيف","أفضل","مقابل","سعر","دليل","مجاني"],
+}
+
 def keywords(seed, lang="en"):
     out=[]
-    u="https://suggestqueries.google.com/complete/search?client=firefox&hl="+lang+"&q="+urllib.parse.quote(seed)
-    try:
-        d=json.loads(fetch(u)["body"]); out+=d[1]
-    except Exception: pass
-    for suffix in [" how"," best"," vs"," price"," guide"," tutorial"," pdf"," free"]:
+    base_url="https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl="+urllib.parse.quote(lang)+"&q="
+    words=SUFFIXES.get(lang.split("-")[0].lower(), [])
+    for i, query in enumerate([seed]+[f"{seed} {w}" for w in words]):
         try:
-            d=json.loads(fetch("https://suggestqueries.google.com/complete/search?client=firefox&hl="+lang+"&q="+urllib.parse.quote(seed+suffix))["body"])
-            out+=d[1][:5]
+            found=json.loads(fetch(base_url+urllib.parse.quote(query))["body"])[1]
+            out+=found if i==0 else found[:5]
         except Exception: pass
-    seen=[]; 
-    for k in out:
-        if k.lower() not in [s.lower() for s in seen]: seen.append(k)
-    return seen
+    seen={}
+    for k in out: seen.setdefault(k.casefold(), k)
+    return list(seen.values())
 
-INTENT=[("question",r"\b(how|what|why|when|where)\b"),("comparison",r"\b(vs|versus|alternative|best)\b"),
-        ("transactional",r"\b(price|buy|free|download|pdf|course)\b"),("local",r"\b(near me|local|nearby)\b"),
-        ("navigational",r"\b(login|website|official)\b")]
+# intent words in English, Bangla (+ romanised), Hindi, Spanish, French, German, Portuguese, Indonesian, Arabic
+INTENT=[
+    ("question","how what why when where কিভাবে কীভাবে কেন কি কী কোথায় কখন kivabe keno kothay कैसे क्या क्यों कब कहाँ cómo qué dónde cuándo comment pourquoi où wie warum como onde quando bagaimana cara mengapa كيف لماذا متى أين"),
+    ("comparison","vs versus alternative best সেরা বনাম ভালো বিকল্প sera bonam बनाम बेहतरीन विकल्प mejor alternativa meilleur beste alternative melhor terbaik أفضل مقابل بديل"),
+    ("transactional","price buy free download pdf course দাম কিনুন ফ্রি ডাউনলোড কোর্স dam कीमत खरीदें मुफ्त precio comprar gratis descargar curso prix acheter gratuit preis kaufen kostenlos preço baixar grátis harga beli unduh سعر شراء مجاني تحميل"),
+    ("local","local nearby কাছে কাছাকাছি kache पास नज़दीक cerca près nähe perto terdekat قريب"),
+    ("navigational","login website official লগইন ওয়েবসাইট लॉगिन वेबसाइट iniciar connexion anmelden entrar masuk دخول"),
+]
+# for languages written without spaces, match anywhere in the phrase
+INTENT_CJK=[("question","如何 怎么 什么 为什么 どう 方法 なぜ 방법"),("comparison","比较 对比 最好 おすすめ 比較 추천"),
+            ("transactional","价格 购买 免费 下载 値段 無料 購入 가격 무료"),("local","附近 近く 근처"),("navigational","登录 官网 公式 로그인")]
+
+def intent(keyword):
+    text=unicodedata.normalize("NFC", keyword).casefold()
+    tokens={t.strip("?？!.,।؟¿¡\"'()") for t in text.split()}
+    if "near me" in text: return "local"
+    for name, words in INTENT:
+        if tokens & set(unicodedata.normalize("NFC", words).split()): return name
+    for name, words in INTENT_CJK:
+        if any(w in text for w in words.split()): return name
+    return "informational"
+
 def cluster(kws):
     groups={}
-    for k in kws:
-        g="informational"
-        for name,pat in INTENT:
-            if re.search(pat,k.lower()): g=name; break
-        groups.setdefault(g,[]).append(k)
+    for k in kws: groups.setdefault(intent(k),[]).append(k)
     return groups
+
+# ---- crawl, HTML report
+def sitemap_pages(site, limit):
+    """Same-host page URLs from the sitemap (follows a sitemap index one level)."""
+    base=urllib.parse.urlparse(ascii_url(site)); origin=f"{base.scheme}://{base.netloc}"
+    robots=fetch(origin+"/robots.txt")
+    declared=re.findall(r"^\s*sitemap:\s*(\S+)", robots["body"] if robots["status"]==200 else "", re.I|re.M)
+    queue=[urllib.parse.urljoin(origin+"/", d) for d in declared[:3]] or [origin+"/sitemap.xml"]
+    pages, seen, fetched = [site], {site.rstrip("/")}, 0
+    while queue and len(pages)<limit and fetched<10:
+        res=fetch(queue.pop(0)); fetched+=1
+        if res["status"]!=200: continue
+        locs=[html.unescape(x.strip()) for x in re.findall(r"<loc>\s*(.*?)\s*</loc>", res["body"], re.S)]
+        if "<sitemapindex" in res["body"]: queue+=locs[:10]; continue
+        for loc in locs:
+            u=urllib.parse.urlparse(loc)
+            if u.scheme in ("http","https") and _host(u.netloc)==_host(base.netloc) and loc.rstrip("/") not in seen:
+                pages.append(loc); seen.add(loc.rstrip("/"))
+                if len(pages)>=limit: break
+    return pages
+
+def crawl(site, limit=10):
+    if "://" not in site: site="https://"+site
+    reports, errors = [], []
+    for page in sitemap_pages(site, limit):
+        try: reports.append(audit(page))
+        except AuditError as e: errors.append(str(e))
+    return reports, errors
+
+def summary_md(reports):
+    lines=["| Page | Score | Words | Fixes |","|---|---:|---:|---:|"]
+    lines+=[f"| {r['url']} | {r['score']} | {r['words']} | {len(r['fixes'])} |" for r in reports]
+    counts={}
+    for r in reports:
+        for x in r["fixes"]: counts[x["check"]]=counts.get(x["check"],0)+1
+    lines+=["","## Most common issues"]+[f"- {name}: {n}/{len(reports)} pages" for name, n in sorted(counts.items(), key=lambda i: -i[1])]
+    return "\n".join(lines)
+
+def report_html(reports):
+    """Self-contained HTML report. Everything taken from the audited site is escaped."""
+    e=lambda v: html.escape(str(v))
+    out=['<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+         '<title>PixelRank report</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:auto;padding:1rem;overflow-wrap:anywhere}',
+         'table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.4rem;text-align:left;vertical-align:top}',
+         '.ok{color:#067647}.no{color:#b42318}</style><h1>PixelRank SEO report</h1>']
+    for r in reports:
+        out.append(f"<h2>{e(r['url'])}</h2><p><strong>Score {r['score']}/100</strong> · {r['words']} words · {r['ms']}ms</p>")
+        out.append("<table><tr><th>Check</th><th>Result</th><th>Detail / fix</th></tr>")
+        for x in r["checks"]:
+            mark='<span class="ok">Pass</span>' if x["pass"] else '<span class="no">Fail</span>'
+            fix="" if x["pass"] else f"<br><em>{e(x['fix'])}</em>"
+            out.append(f"<tr><td>{e(x['check'])}</td><td>{mark}</td><td>{e(x['detail'])}{fix}</td></tr>")
+        out.append("</table>")
+    return "".join(out)+"</html>"
+
+def save(path, reports, markdown):
+    text=report_html(reports) if path.lower().endswith((".html",".htm")) else markdown
+    with open(path,"w",encoding="utf-8") as f: f.write(text)
 
 def main():
     ap=argparse.ArgumentParser(prog="pixelrank"); sub=ap.add_subparsers(dest="cmd",required=True)
-    a=sub.add_parser("audit"); a.add_argument("url"); a.add_argument("--json",action="store_true"); a.add_argument("--out")
+    a=sub.add_parser("audit"); a.add_argument("url"); a.add_argument("--json",action="store_true"); a.add_argument("--out"); a.add_argument("--fail-under",type=int)
+    cr=sub.add_parser("crawl"); cr.add_argument("url"); cr.add_argument("--pages",type=int,default=10,choices=range(1,51),metavar="1-50"); cr.add_argument("--out"); cr.add_argument("--fail-under",type=int)
     cmp_=sub.add_parser("compare"); cmp_.add_argument("urls",nargs="+")
     k=sub.add_parser("keywords"); k.add_argument("seed"); k.add_argument("--lang",default="en")
     cl=sub.add_parser("cluster"); cl.add_argument("keywords",nargs="+")
@@ -248,9 +382,16 @@ def main():
         try: r=audit(args.url)
         except AuditError as e: sys.exit(f"pixelrank: {e}")
         md=report_md(r)
-        if args.out:
-            with open(args.out,"w",encoding="utf-8") as f: f.write(md)
+        if args.out: save(args.out,[r],md)
         print(json.dumps(r,indent=2,ensure_ascii=False) if args.json else md)
+        if args.fail_under is not None and r["score"]<args.fail_under: sys.exit(2)
+    elif args.cmd=="crawl":
+        reports, errors = crawl(args.url, args.pages)
+        for msg in errors: print(f"pixelrank: {msg}", file=sys.stderr)
+        if not reports: sys.exit(1)
+        md=summary_md(reports); print(md)
+        if args.out: save(args.out,reports,"\n\n".join([md]+[report_md(r) for r in reports]))
+        if args.fail_under is not None and min(r["score"] for r in reports)<args.fail_under: sys.exit(2)
     elif args.cmd=="compare":
         rows=[]
         for u in args.urls:

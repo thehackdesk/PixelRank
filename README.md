@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/API_key-not_required-f472b6" alt="No API key required">
   <img src="https://img.shields.io/badge/dependencies-none-94a3b8" alt="No dependencies">
   <img src="https://img.shields.io/badge/checks-23-22d3ee" alt="23 checks">
-  <img src="https://img.shields.io/badge/tests-18%2F18-34d399" alt="Tests 18/18">
+  <img src="https://img.shields.io/badge/tests-27%2F27-34d399" alt="Tests 27/27">
 </p>
 
 <p align="center"><strong>Audit any site's SEO from public signals — free, legal, and with no API key.</strong></p>
@@ -45,6 +45,7 @@ cd PixelRank
 
 python3 pixelrank.py audit https://example.com
 python3 pixelrank.py compare https://example.com https://example.org
+python3 pixelrank.py crawl https://example.com --pages 20 --out report.html
 python3 pixelrank.py keywords "seo tools"
 python3 pixelrank.py cluster "seo audit checklist" "best seo tool"
 ```
@@ -57,9 +58,22 @@ Optionally `pip install .` to get a `pixelrank` command.
 | Command | What it does |
 |---|---|
 | `audit <url> [--json] [--out report.md]` | 23-check SEO + AI-visibility audit with score and priority fix list |
+| `crawl <url> [--pages 1-50] [--out report.html] [--fail-under N]` | Audit several pages from the sitemap and list the most common issues |
 | `compare <url> <url> [...]` | Side-by-side score, word count, schema, and fix count, then full reports |
 | `keywords "<seed>" [--lang en]` | Keyword ideas from Google Suggest, grouped by search intent |
 | `cluster "<kw>" "<kw>" [...]` | Group your own keywords by intent: question / comparison / transactional / local / navigational / informational |
+
+`--out` writes HTML for `.html` files and Markdown otherwise. `--fail-under N`
+exits with code 2 when a score is below N, for use in CI.
+
+## Languages
+
+Sites in any language can be audited, including non-English domains and
+declared non-UTF-8 charsets. Word counts for Chinese, Japanese, Thai, Lao,
+Burmese and Khmer are estimates. Keyword intent grouping knows English,
+Bangla, Hindi, Spanish, French, German, Portuguese, Indonesian, Arabic and
+basic Chinese, Japanese and Korean; other phrases count as informational.
+Reports are written in English; the agent skill replies in your language.
 
 ## What the audit checks (23)
 
