@@ -133,5 +133,22 @@ class TestRegressions(unittest.TestCase):
             pixelrank.fetch("u")
         curl.assert_not_called()
 
+class TestSitemapAndUrl(unittest.TestCase):
+    def test_relative_sitemap_in_robots_does_not_crash(self):
+        r = run_audit(robots="Sitemap: /map.xml\n", sitemap="<urlset></urlset>")
+        self.assertTrue(check(r, "sitemap.xml")["pass"])
+
+    def test_bad_declared_sitemap_keeps_working_default(self):
+        seen = []
+        def fake(url, timeout=20):
+            seen.append(url)
+            body = "Sitemap: https://example.com/map.xml.gz\n" if url.endswith("robots.txt") else "<urlset></urlset>"
+            return {"url": url, "status": 200, "headers": {}, "body": body, "ms": 1}
+        with patch.object(pixelrank, "fetch", side_effect=fake):
+            r = pixelrank.audit("httpbin.org")
+        self.assertTrue(check(r, "sitemap.xml")["pass"])
+        self.assertEqual(seen[0], "https://httpbin.org")
+        self.assertNotIn("https://example.com/map.xml.gz", seen)
+
 if __name__ == "__main__":
     unittest.main()

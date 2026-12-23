@@ -34,21 +34,21 @@ def _fetch_curl(url, timeout=20):
             head, txt = txt[:m.start()], txt[m.end():]
             headers = {k.strip(): v.strip() for k, v in
                        (line.split(":", 1) for line in head.splitlines()[1:] if ":" in line)}
-        return {"url": final or url, "status": int(status or 0), "headers": headers, "body": txt,
+        return {"url": final or url, "status": int(status or 0), "headers": headers, "body": txt.removeprefix("\ufeff"),
                 "ms": round((time.time()-t0)*1000)}
     except Exception as e:
         return {"url": url, "status": 0, "headers": {}, "body": "", "ms": round((time.time()-t0)*1000), "error": str(e)}
 
 def _fetch_urllib(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*", "Accept-Encoding": "identity"})
     t0 = time.time()
     try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*", "Accept-Encoding": "identity"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             partial = False
             try: body = r.read(2_000_000)
             except Exception as e: body, partial = getattr(e, "partial", b"") or b"", True
             return {"url": r.geturl(), "status": r.status, "headers": dict(r.headers), "partial": partial,
-                    "body": body.decode("utf-8", "ignore"), "ms": round((time.time()-t0)*1000)}
+                    "body": body.decode("utf-8-sig", "ignore"), "ms": round((time.time()-t0)*1000)}
     except urllib.error.HTTPError as e:
         return {"url": url, "status": e.code, "headers": dict(e.headers or {}),
                 "body": e.read(200_000).decode("utf-8", "ignore") if e.fp else "", "ms": round((time.time()-t0)*1000)}
@@ -122,7 +122,7 @@ class AuditError(Exception):
     pass
 
 def audit(url):
-    if not url.startswith("http"): url="https://"+url
+    if "://" not in url: url="https://"+url
     base=urllib.parse.urlparse(url); origin=f"{base.scheme}://{base.netloc}"
     home=fetch(url); p=P()
     if not 200 <= home["status"] < 300:
@@ -141,7 +141,11 @@ def audit(url):
         (internal if _host(u.netloc)==host else external).append(href)
     robots_txt=robots["body"] if robots["status"]==200 else ""
     declared=re.findall(r"^\s*sitemap:\s*(\S+)", robots_txt, re.I|re.M)
-    if declared and declared[0] != origin+"/sitemap.xml": sitemap=fetch(declared[0])
+    def is_sitemap(res): return res["status"]==200 and ("<urlset" in res["body"] or "<sitemapindex" in res["body"])
+    if not is_sitemap(sitemap):
+        for loc in declared[:3]:
+            found=fetch(urllib.parse.urljoin(origin+"/", loc))
+            if is_sitemap(found): sitemap=found; break
     words=len(" ".join(p.text).split())
     schema_types=[]
     for j in p.jsonld:
@@ -171,7 +175,7 @@ def audit(url):
     c("robots.txt", robots["status"]==200, str(robots["status"]), "Add robots.txt with sitemap line")
     c("Sitemap in robots", declared, "yes" if declared else "no", "Add Sitemap: line to robots.txt")
     is_index="<sitemapindex" in sitemap["body"]
-    c("sitemap.xml", sitemap["status"]==200 and (is_index or "<urlset" in sitemap["body"]),
+    c("sitemap.xml", is_sitemap(sitemap),
       f"status {sitemap['status']}, " + (f"index of {sitemap['body'].count('<sitemap>')} sitemaps" if is_index else f"urls {sitemap['body'].count('<url>')}"), "Publish sitemap.xml")
     is_html=llms["body"].lstrip().lower().startswith(("<!doctype", "<html"))
     c("llms.txt (AI visibility)", llms["status"]==200 and len(llms["body"])>50 and not is_html, f"status {llms['status']}"+(" (HTML page, not llms.txt)" if is_html else ""), "Add llms.txt: what site is + key pages")
