@@ -44,8 +44,8 @@ cd PixelRank
 
 python3 pixelrank.py audit https://example.com
 python3 pixelrank.py compare https://example.com https://example.org
-python3 pixelrank.py keywords "hsc mcq"
-python3 pixelrank.py cluster "hsc mcq pdf" "best streaming bd"
+python3 pixelrank.py keywords "seo tools"
+python3 pixelrank.py cluster "seo audit checklist" "best seo tool"
 ```
 
 Requires Python 3.10+. No dependencies, no API key, nothing to install.
@@ -73,12 +73,13 @@ Every failed check comes with a concrete fix, in priority order.
 
 ## Example output
 
-Real audits run on 2026-12-23 (scores will change as the sites change):
+A real audit of the intentionally minimal `example.com` placeholder,
+run on 2026-12-23 — a low score is expected there, and the fix list is
+the point:
 
 | Site | Score | Words | Schema | Fixes |
 |---|---:|---:|---|---:|
-| https://dekhbokoi.cyou | 87 | 3,802 | WebSite, WebPage, ItemList, FAQPage | 3 |
-| https://hsc.darkpixelcrew.tech | 87 | 194 | WebSite, WebPage, FAQPage | 3 |
+| https://example.com | 35 | 32 | none | 15 |
 
 ## How it works
 
@@ -89,7 +90,7 @@ Real audits run on 2026-12-23 (scores will change as the sites change):
 PixelRank fetches the homepage plus `robots.txt`, `sitemap.xml`, and
 `llms.txt`, parses the HTML with the standard library, and scores 23 checks.
 Keyword ideas come from Google Suggest autocomplete with suffix expansion
-(how / best / vs / price / bangla / bd / pdf / free), then get clustered by
+(how / best / vs / price / guide / tutorial / pdf / free), then get clustered by
 search intent.
 
 ## Honest limits

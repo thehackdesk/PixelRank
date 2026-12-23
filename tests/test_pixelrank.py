@@ -32,11 +32,11 @@ def fake_fetch(url, timeout=20):
 
 class TestPixelRank(unittest.TestCase):
     def test_cluster_intents(self):
-        groups = pixelrank.cluster(["how to rank", "best seo tool vs others", "buy course pdf", "dhaka bangla guide", "plain topic"])
+        groups = pixelrank.cluster(["how to rank", "best seo tool vs others", "buy course pdf", "seo services near me", "plain topic"])
         self.assertIn("how to rank", groups["question"])
         self.assertIn("best seo tool vs others", groups["comparison"])
         self.assertIn("buy course pdf", groups["transactional"])
-        self.assertIn("dhaka bangla guide", groups["local"])
+        self.assertIn("seo services near me", groups["local"])
         self.assertIn("plain topic", groups["informational"])
 
     def test_parser(self):
@@ -65,9 +65,9 @@ class TestPixelRank(unittest.TestCase):
         def fake(url, timeout=20):
             import json as _j
             return {"url": url, "status": 200, "headers": {}, "ms": 1,
-                    "body": _j.dumps(["seed", ["hsc mcq pdf", "HSC MCQ PDF", "hsc mcq question"]])}
+                    "body": _j.dumps(["seed", ["seo tools pdf", "SEO Tools PDF", "seo tools guide"]])}
         with patch.object(pixelrank, "fetch", side_effect=fake):
-            kws = pixelrank.keywords("hsc mcq")
+            kws = pixelrank.keywords("seo tools")
         lowered = [k.lower() for k in kws]
         self.assertEqual(len(lowered), len(set(lowered)))
 

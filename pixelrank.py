@@ -159,7 +159,7 @@ def keywords(seed, lang="en"):
     try:
         d=json.loads(fetch(u)["body"]); out+=d[1]
     except Exception: pass
-    for suffix in [" how"," best"," vs"," price"," bangla"," bd"," pdf"," free"]:
+    for suffix in [" how"," best"," vs"," price"," guide"," tutorial"," pdf"," free"]:
         try:
             d=json.loads(fetch("https://suggestqueries.google.com/complete/search?client=firefox&hl="+lang+"&q="+urllib.parse.quote(seed+suffix))["body"])
             out+=d[1][:5]
@@ -169,8 +169,8 @@ def keywords(seed, lang="en"):
         if k.lower() not in [s.lower() for s in seen]: seen.append(k)
     return seen
 
-INTENT=[("question",r"\b(how|what|why|kivabe|ki|keno)\b"),("comparison",r"\b(vs|versus|alternative|best)\b"),
-        ("transactional",r"\b(price|buy|free|download|pdf|course|dam)\b"),("local",r"\b(bd|bangladesh|dhaka|bangla)\b"),
+INTENT=[("question",r"\b(how|what|why|when|where)\b"),("comparison",r"\b(vs|versus|alternative|best)\b"),
+        ("transactional",r"\b(price|buy|free|download|pdf|course)\b"),("local",r"\b(near me|local|nearby)\b"),
         ("navigational",r"\b(login|website|official)\b")]
 def cluster(kws):
     groups={}
