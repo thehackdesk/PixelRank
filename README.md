@@ -32,6 +32,7 @@ PixelRank says so instead of guessing.
 - [Example output](#example-output)
 - [How it works](#how-it-works)
 - [Honest limits](#honest-limits)
+- [Agent skill](#agent-skill)
 - [Tests](#tests)
 - [Contributing](#contributing)
 - [License](#license)
@@ -106,6 +107,25 @@ search intent.
   signals you control: `llms.txt`, AI-bot access, and FAQ schema.
 - Response time is a single fetch, not lab Core Web Vitals. Use PageSpeed
   Insights (free) for CWV.
+
+## Agent skill
+
+This repo ships a ready-to-use agent skill in
+[`skill/pixelrank/`](skill/pixelrank/) — a `SKILL.md` plus the bundled
+`scripts/pixelrank.py`, so an AI assistant can run audits for you and
+report the score with the fixes that matter most.
+
+To use it, copy the `skill/pixelrank/` folder into your agent's skills
+directory (or zip that folder as `pixelrank.skill` for skill-file import),
+then ask:
+
+> "Use pixelrank to audit my site's SEO: https://example.com"
+
+Note: some hosted chat apps cannot reach external sites from their
+sandbox. In that case the skill will ask you to run the command on your
+own computer and paste the output — it will not invent results. In an
+environment with internet access (for example a local coding agent), the
+full audit runs directly.
 
 ## Tests
 
