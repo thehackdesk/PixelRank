@@ -6,7 +6,7 @@ pages (robots.txt / sitemap.xml / llms.txt / HTML / headers) plus public
 autocomplete (Google Suggest). Python standard library only.
 Commands: audit, crawl, compare, keywords, cluster
 """
-import argparse, gzip, html, json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request, urllib.error
+import argparse, codecs, gzip, html, io, json, re, subprocess, sys, time, unicodedata, urllib.parse, urllib.request, urllib.error
 from html.parser import HTMLParser
 
 UA = "Mozilla/5.0 (compatible; PixelRank/1.0; +own-site-audit)"
@@ -17,12 +17,16 @@ def decode(body, headers):
     m = re.search(r"charset=[\"']?([\w.:-]+)", ctype, re.I) or \
         re.search(r"<meta[^>]+charset=[\"']?([\w.:-]+)", body[:4096].decode("latin-1"), re.I)
     if body[:2] == b"\x1f\x8b":  # gzipped sitemap (.xml.gz)
-        try: body = gzip.decompress(body)[:2_000_000]
+        try: body = gzip.GzipFile(fileobj=io.BytesIO(body)).read(2_000_000)
         except Exception: pass
     name = m.group(1).lower() if m else "utf-8"
     if name in ("utf-8", "utf8"): name = "utf-8-sig"
-    try: return body.decode(name, "replace").removeprefix("\ufeff")
-    except LookupError: return body.decode("utf-8-sig", "replace")
+    try:
+        # these codecs are not page encodings; a site declaring one is misconfigured
+        if codecs.lookup(name).name in ("idna", "punycode", "undefined", "raw-unicode-escape", "unicode-escape"):
+            name = "utf-8-sig"
+        return body.decode(name, "replace").removeprefix("\ufeff")
+    except (LookupError, UnicodeError): return body.decode("utf-8-sig", "replace")
 
 def ascii_url(url):
     """Turn a non-ASCII domain and path into the form that can be requested."""
@@ -34,6 +38,11 @@ def ascii_url(url):
     safe = "/%:@!$&'()*+,;=-._~?"
     return urllib.parse.urlunsplit((u.scheme, netloc, urllib.parse.quote(u.path, safe=safe),
                                     urllib.parse.quote(u.query, safe=safe), ""))
+
+def join(base, link):
+    """urljoin that returns "" for a malformed link instead of raising."""
+    try: return urllib.parse.urljoin(base, link)
+    except ValueError: return ""
 
 def fetch(url, timeout=20):
     """Fetch once with urllib; use curl only if that did not return a usable page."""
@@ -197,7 +206,7 @@ def audit(url):
     def is_sitemap(res): return res["status"]==200 and ("<urlset" in res["body"] or "<sitemapindex" in res["body"])
     if not is_sitemap(sitemap):
         for loc in declared[:3] + ["/sitemap.xml.gz"]:
-            found=fetch(urllib.parse.urljoin(origin+"/", loc))
+            found=fetch(join(origin+"/", loc))
             if is_sitemap(found): sitemap=found; break
     words=count_words(" ".join(p.text))
     schema_types=[]
@@ -290,7 +299,7 @@ def keywords(seed, lang="en"):
 INTENT=[
     ("question","how what why when where কিভাবে কীভাবে কেন কি কী কোথায় কখন kivabe keno kothay कैसे क्या क्यों कब कहाँ cómo qué dónde cuándo comment pourquoi où wie warum como onde quando bagaimana cara mengapa كيف لماذا متى أين"),
     ("comparison","vs versus alternative best সেরা বনাম ভালো বিকল্প sera bonam बनाम बेहतरीन विकल्प mejor alternativa meilleur beste alternative melhor terbaik أفضل مقابل بديل"),
-    ("transactional","price buy free download pdf course দাম কিনুন ফ্রি ডাউনলোড কোর্স dam कीमत खरीदें मुफ्त precio comprar gratis descargar curso prix acheter gratuit preis kaufen kostenlos preço baixar grátis harga beli unduh سعر شراء مجاني تحميل"),
+    ("transactional","price buy free download pdf course দাম কিনুন ফ্রি ডাউনলোড কোর্স कीमत खरीदें मुफ्त precio comprar gratis descargar curso prix acheter gratuit preis kaufen kostenlos preço baixar grátis harga beli unduh سعر شراء مجاني تحميل"),
     ("local","local nearby কাছে কাছাকাছি kache पास नज़दीक cerca près nähe perto terdekat قريب"),
     ("navigational","login website official লগইন ওয়েবসাইট लॉगिन वेबसाइट iniciar connexion anmelden entrar masuk دخول"),
 ]
@@ -300,7 +309,8 @@ INTENT_CJK=[("question","如何 怎么 什么 为什么 どう 方法 なぜ 방
 
 def intent(keyword):
     text=unicodedata.normalize("NFC", keyword).casefold()
-    tokens={t.strip("?？!.,।؟¿¡\"'()") for t in text.split()}
+    # split "how-to" and "pricing/plans", and read "what's" as "what"
+    tokens={re.sub(r"['’]s$", "", t.strip("?？!.,।؟¿¡\"'()")) for t in re.split(r"[\s\-/,]+", text)}
     if "near me" in text: return "local"
     for name, words in INTENT:
         if tokens & set(unicodedata.normalize("NFC", words).split()): return name
@@ -316,18 +326,22 @@ def cluster(kws):
 # ---- crawl, HTML report
 def sitemap_pages(site, limit):
     """Same-host page URLs from the sitemap (follows a sitemap index one level)."""
-    base=urllib.parse.urlparse(ascii_url(site)); origin=f"{base.scheme}://{base.netloc}"
+    try: base=urllib.parse.urlparse(ascii_url(site))
+    except (ValueError, UnicodeError) as e: raise AuditError(f"could not crawl {site}: invalid URL ({e})")
+    origin=f"{base.scheme}://{base.netloc}"
     robots=fetch(origin+"/robots.txt")
     declared=re.findall(r"^\s*sitemap:\s*(\S+)", robots["body"] if robots["status"]==200 else "", re.I|re.M)
-    queue=[urllib.parse.urljoin(origin+"/", d) for d in declared[:3]] or [origin+"/sitemap.xml", origin+"/sitemap.xml.gz"]
+    queue=[join(origin+"/", d) for d in declared[:3]] or [origin+"/sitemap.xml", origin+"/sitemap.xml.gz"]
     pages, seen, fetched = [site], {site.rstrip("/")}, 0
     while queue and len(pages)<limit and fetched<10:
         res=fetch(queue.pop(0)); fetched+=1
         if res["status"]!=200: continue
-        locs=[html.unescape(x.strip()) for x in re.findall(r"<loc>\s*(.*?)\s*</loc>", res["body"], re.S)]
+        locs=[html.unescape(re.sub(r"^<!\[CDATA\[(.*)\]\]>$", r"\1", x, flags=re.S).strip())
+              for x in re.findall(r"<loc>\s*(.*?)\s*</loc>", res["body"], re.S)]
         if "<sitemapindex" in res["body"]: queue+=locs[:10]; continue
         for loc in locs:
-            u=urllib.parse.urlparse(loc)
+            try: u=urllib.parse.urlparse(loc)
+            except ValueError: continue
             if u.scheme in ("http","https") and _host(u.netloc)==_host(base.netloc) and loc.rstrip("/") not in seen:
                 pages.append(loc); seen.add(loc.rstrip("/"))
                 if len(pages)>=limit: break
@@ -389,7 +403,8 @@ def main():
         print(json.dumps(r,indent=2,ensure_ascii=False) if args.json else md)
         if args.fail_under is not None and r["score"]<args.fail_under: sys.exit(2)
     elif args.cmd=="crawl":
-        reports, errors = crawl(args.url, args.pages)
+        try: reports, errors = crawl(args.url, args.pages)
+        except AuditError as e: sys.exit(f"pixelrank: {e}")
         for msg in errors: print(f"pixelrank: {msg}", file=sys.stderr)
         if not reports: sys.exit(1)
         md=summary_md(reports); print(md)

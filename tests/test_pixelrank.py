@@ -199,9 +199,6 @@ class TestSkillCopy(unittest.TestCase):
         self.assertEqual(copy.read_bytes(), (root / "pixelrank.py").read_bytes(),
                          "run: cp pixelrank.py skill/pixelrank/scripts/")
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestGzipSitemap(unittest.TestCase):
     def test_gzipped_sitemap_decodes_and_audits(self):
@@ -217,3 +214,33 @@ class TestGzipSitemap(unittest.TestCase):
             r = pixelrank.audit("https://example.com")
         check = next(c for c in r["checks"] if c["check"] == "sitemap.xml")
         self.assertTrue(check["pass"])
+
+class TestHostileInput(unittest.TestCase):
+    def test_hyphen_and_apostrophe_intent(self):
+        for phrase, expected in {"how-to seo": "question", "what's seo": "question",
+                                 "best-seo tools": "comparison", "hoover dam history": "informational"}.items():
+            self.assertEqual(pixelrank.intent(phrase), expected, phrase)
+
+    def test_bad_charset_does_not_crash(self):
+        for name in ("idna", "undefined", "punycode"):
+            body = pixelrank.decode(b"<p>ok</p>", {"Content-Type": "text/html; charset=" + name})
+            self.assertEqual(body, "<p>ok</p>", name)
+
+    def test_gzip_output_is_capped(self):
+        self.assertEqual(len(pixelrank.decode(gzip.compress(b"a" * 5_000_000), {})), 2_000_000)
+
+    def test_cdata_and_malformed_sitemap_entries(self):
+        body = ("<urlset><url><loc>http://[bad</loc></url>"
+                "<url><loc><![CDATA[https://example.com/a]]></loc></url></urlset>")
+        def fake(url, timeout=20):
+            return {"url": url, "status": 200, "headers": {}, "body": body if url.endswith(".xml") else "", "ms": 1}
+        with patch.object(pixelrank, "fetch", side_effect=fake):
+            self.assertIn("https://example.com/a", pixelrank.sitemap_pages("https://example.com", 5))
+
+    def test_invalid_crawl_url_raises_audit_error(self):
+        with self.assertRaises(pixelrank.AuditError):
+            pixelrank.crawl("https://[oops")
+
+
+if __name__ == "__main__":
+    unittest.main()
