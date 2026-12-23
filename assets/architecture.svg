@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="How PixelRank works">
+<title>How PixelRank works</title>
+<style>text{font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif}.flow{stroke-dasharray:5 9;animation:flow 2.2s linear infinite}@keyframes flow{to{stroke-dashoffset:-56}}@media (prefers-reduced-motion:reduce){.flow{animation:none}}</style>
+<rect width="1280" height="420" rx="24" fill="#0b1220"/>
+<g font-size="25" fill="#e2e8f0">
+<rect x="60" y="90" width="300" height="110" rx="18" fill="#0f2233" stroke="#164e63"/><text x="95" y="140" font-weight="700">Public pages</text><text x="95" y="175" font-size="21" fill="#94a3b8">HTML · headers · schema</text>
+<rect x="60" y="240" width="300" height="110" rx="18" fill="#1b1433" stroke="#4c1d95"/><text x="95" y="290" font-weight="700">Crawler files</text><text x="95" y="325" font-size="21" fill="#94a3b8">robots · sitemap · llms.txt</text>
+<rect x="490" y="150" width="300" height="130" rx="18" fill="#111c31" stroke="#22d3ee"/><text x="555" y="205" font-size="34" font-weight="800">PixelRank</text><text x="545" y="242" font-size="21" fill="#94a3b8">23 checks + scoring</text>
+<rect x="920" y="90" width="300" height="110" rx="18" fill="#0f2b22" stroke="#065f46"/><text x="955" y="140" font-weight="700">Score + fixes</text><text x="955" y="175" font-size="21" fill="#94a3b8">Markdown report</text>
+<rect x="920" y="240" width="300" height="110" rx="18" fill="#2b1225" stroke="#831843"/><text x="955" y="290" font-weight="700">Keyword ideas</text><text x="955" y="325" font-size="21" fill="#94a3b8">Google Suggest + intent</text>
+</g>
+<g class="flow" stroke="#22d3ee" stroke-width="3" fill="none"><path d="M360 145 H490"/><path d="M360 295 C 430 295, 430 230, 490 225"/><path d="M790 190 H920"/><path d="M790 245 C 860 245, 860 295, 920 295"/></g>
+</svg>

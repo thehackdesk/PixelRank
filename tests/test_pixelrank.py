@@ -1,0 +1,75 @@
+"""Offline tests for PixelRank — network is mocked, no live requests."""
+import sys, unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import pixelrank
+
+HTML = """<!doctype html><html lang="en"><head>
+<title>Example Site — Helpful Guides and Tools for Everyone</title>
+<meta name="description" content="A helpful example site with guides, tools and clear answers for people searching online every day.">
+<link rel="canonical" href="https://example.com/">
+<meta property="og:title" content="Example"><meta property="og:image" content="https://example.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="application/ld+json">{"@type":"WebSite","name":"Example"}</script>
+</head><body><h1>Example</h1><h2>Guides</h2><h2>Tools</h2>
+<a href="/a">A</a><a href="/b">B</a><a href="/c">C</a>
+<p>""" + " ".join(["helpful"] * 320) + """</p></body></html>"""
+
+def fake_fetch(url, timeout=20):
+    if url.endswith("/robots.txt"):
+        body = "User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap.xml\n"
+    elif url.endswith("/sitemap.xml"):
+        body = "<urlset><url><loc>https://example.com/</loc></url></urlset>"
+    elif url.endswith("/llms.txt"):
+        body = "# Example\n" + "Key pages and summary. " * 5
+    else:
+        body = HTML
+    return {"url": url, "status": 200, "headers": {"Strict-Transport-Security": "max-age=31536000"},
+            "body": body, "ms": 120}
+
+class TestPixelRank(unittest.TestCase):
+    def test_cluster_intents(self):
+        groups = pixelrank.cluster(["how to rank", "best seo tool vs others", "buy course pdf", "dhaka bangla guide", "plain topic"])
+        self.assertIn("how to rank", groups["question"])
+        self.assertIn("best seo tool vs others", groups["comparison"])
+        self.assertIn("buy course pdf", groups["transactional"])
+        self.assertIn("dhaka bangla guide", groups["local"])
+        self.assertIn("plain topic", groups["informational"])
+
+    def test_parser(self):
+        p = pixelrank.P(); p.feed(HTML)
+        self.assertTrue(p.title.startswith("Example Site"))
+        self.assertEqual(p.h2, 2)
+        self.assertEqual(len(p.links), 3)
+        self.assertEqual(p.lang, "en")
+
+    @patch.object(pixelrank, "fetch", side_effect=fake_fetch)
+    def test_audit_high_score(self, _mock):
+        r = pixelrank.audit("example.com")
+        self.assertEqual(len(r["checks"]), 23)
+        self.assertGreaterEqual(r["score"], 90)
+        self.assertEqual(r["schema"], ["WebSite"])
+
+    @patch.object(pixelrank, "fetch", side_effect=fake_fetch)
+    def test_report_md(self, _mock):
+        md = pixelrank.report_md(pixelrank.audit("https://example.com"))
+        self.assertIn("# PixelRank SEO Audit", md)
+        self.assertIn("/100", md)
+        self.assertIn("Fix list", md)
+
+    def test_keywords_dedupes(self):
+        payload = '{"x":1}'
+        def fake(url, timeout=20):
+            import json as _j
+            return {"url": url, "status": 200, "headers": {}, "ms": 1,
+                    "body": _j.dumps(["seed", ["hsc mcq pdf", "HSC MCQ PDF", "hsc mcq question"]])}
+        with patch.object(pixelrank, "fetch", side_effect=fake):
+            kws = pixelrank.keywords("hsc mcq")
+        lowered = [k.lower() for k in kws]
+        self.assertEqual(len(lowered), len(set(lowered)))
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="PixelRank — free SEO audits from public signals">
+<title>PixelRank — free SEO audits from public signals</title>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#070b16"/><stop offset="1" stop-color="#101a33"/></linearGradient>
+<linearGradient id="acc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/><animateTransform attributeName="gradientTransform" type="translate" values="-.3 0;.3 0;-.3 0" dur="8s" repeatCount="indefinite"/></linearGradient>
+</defs>
+<style>
+.rise{animation:rise .9s cubic-bezier(.2,.7,.2,1) both}.d1{animation-delay:.12s}.d2{animation-delay:.3s}.d3{animation-delay:.48s}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+.bar{transform-box:fill-box;transform-origin:bottom;animation:bar 2.8s ease-in-out infinite}
+.b2{animation-delay:.25s}.b3{animation-delay:.5s}.b4{animation-delay:.75s}.b5{animation-delay:1s}
+@keyframes bar{0%,100%{transform:scaleY(.72)}50%{transform:scaleY(1)}}
+.pix{animation:pix 3s ease-in-out infinite}.p2{animation-delay:.6s}.p3{animation-delay:1.2s}.p4{animation-delay:1.8s}
+@keyframes pix{0%,100%{opacity:.25}50%{opacity:1}}
+.flow{stroke-dasharray:4 8;animation:flow 2.4s linear infinite}@keyframes flow{to{stroke-dashoffset:-48}}
+@media (prefers-reduced-motion:reduce){.rise,.bar,.pix,.flow{animation:none!important}}
+text{font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif}
+</style>
+<rect width="1280" height="640" fill="url(#bg)"/>
+<g fill="#1e2a4a"><rect class="pix" x="90" y="80" width="14" height="14" rx="3"/><rect class="pix p2" x="130" y="80" width="14" height="14" rx="3"/><rect class="pix p3" x="90" y="120" width="14" height="14" rx="3"/><rect class="pix p4" x="1130" y="90" width="14" height="14" rx="3"/><rect class="pix p2" x="1170" y="130" width="14" height="14" rx="3"/><rect class="pix p3" x="1130" y="170" width="14" height="14" rx="3"/></g>
+<path class="flow" d="M120 520 C 420 430, 760 560, 1160 400" fill="none" stroke="url(#acc)" stroke-width="3" opacity=".55"/>
+<g>
+<rect class="bar" x="880" y="330" width="52" height="150" rx="10" fill="#164e63"/>
+<rect class="bar b2" x="952" y="280" width="52" height="200" rx="10" fill="#155e75"/>
+<rect class="bar b3" x="1024" y="225" width="52" height="255" rx="10" fill="#6d28d9"/>
+<rect class="bar b4" x="1096" y="165" width="52" height="315" rx="10" fill="url(#acc)"/>
+</g>
+<text class="rise" x="110" y="215" font-size="26" letter-spacing="6" fill="#67e8f9">FREE · LEGAL · NO API KEY</text>
+<text class="rise d1" x="104" y="330" font-size="118" font-weight="800" fill="#f8fafc">Pixel<tspan fill="url(#acc)">Rank</tspan></text>
+<text class="rise d2" x="110" y="395" font-size="34" fill="#cbd5e1">SEO audits from public signals only.</text>
+<text class="rise d3" x="110" y="445" font-size="24" fill="#94a3b8">23 checks · competitor compare · keyword ideas · AI visibility</text>
+<g class="rise d3" font-size="21" fill="#e2e8f0">
+<rect x="110" y="485" width="215" height="46" rx="23" fill="#0f2233" stroke="#164e63"/><text x="138" y="515">audit</text>
+<rect x="345" y="485" width="215" height="46" rx="23" fill="#1b1433" stroke="#4c1d95"/><text x="373" y="515">compare</text>
+<rect x="580" y="485" width="215" height="46" rx="23" fill="#2b1225" stroke="#831843"/><text x="608" y="515">keywords</text>
+</g>
+</svg>

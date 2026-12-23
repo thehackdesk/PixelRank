@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520" role="img" aria-label="PixelRank terminal demo">
+<title>PixelRank terminal demo</title>
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.line{opacity:0;animation:show .5s ease forwards}
+.l1{animation-delay:.2s}.l2{animation-delay:1s}.l3{animation-delay:1.8s}.l4{animation-delay:2.6s}.l5{animation-delay:3.4s}.l6{animation-delay:4.2s}
+@keyframes show{to{opacity:1}}
+.cursor{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.line{animation:none;opacity:1}.cursor{animation:none}}
+</style>
+<rect width="1280" height="520" rx="24" fill="#0b1220"/>
+<rect width="1280" height="58" rx="24" fill="#111c31"/>
+<circle cx="42" cy="29" r="9" fill="#f87171"/><circle cx="76" cy="29" r="9" fill="#fbbf24"/><circle cx="110" cy="29" r="9" fill="#34d399"/>
+<text x="150" y="38" font-size="21" fill="#94a3b8">pixelrank — terminal</text>
+<g font-size="27">
+<text class="line l1" x="56" y="125" fill="#67e8f9">$ python3 pixelrank.py audit https://example.com</text>
+<text class="line l2" x="56" y="185" fill="#f8fafc"># PixelRank SEO Audit — https://example.com</text>
+<text class="line l3" x="56" y="240" fill="#a78bfa">Score: 87/100 · 23 checks · fix list included</text>
+<text class="line l4" x="56" y="310" fill="#67e8f9">$ python3 pixelrank.py keywords "hsc mcq"</text>
+<text class="line l5" x="56" y="370" fill="#f8fafc">21 keyword ideas, clustered by search intent</text>
+<text class="line l6" x="56" y="440" fill="#34d399">No API key. No paid plan. Public signals only.</text>
+<rect class="cursor" x="56" y="465" width="16" height="30" fill="#67e8f9"/>
+</g></svg>
