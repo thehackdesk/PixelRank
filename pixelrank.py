@@ -6,46 +6,48 @@ pages (robots.txt / sitemap.xml / llms.txt / HTML / headers) plus public
 autocomplete (Google Suggest). Python standard library only.
 Commands: audit, compare, keywords, cluster
 """
-import argparse, json, re, sys, time, urllib.parse, urllib.request, urllib.error
+import argparse, json, re, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
 from html.parser import HTMLParser
 
 UA = "Mozilla/5.0 (compatible; PixelRank/1.0; +own-site-audit)"
 
 def fetch(url, timeout=20):
-    r=_fetch_urllib(url, timeout)
-    c=_fetch_curl(url, timeout)
-    return c if len(c["body"])>len(r["body"]) else r
+    """Fetch once with urllib; use curl only if that did not return a usable page."""
+    r = _fetch_urllib(url, timeout)
+    if r["status"] == 404 or (r["status"] == 200 and r["body"] and not r.get("partial")):
+        return r
+    c = _fetch_curl(url, timeout)
+    return c if c["status"] and len(c["body"]) > len(r["body"]) else r
 
 def _fetch_curl(url, timeout=20):
-    import subprocess
-    t0=time.time()
+    t0 = time.time()
     try:
-        out=subprocess.run(["curl","-sL","-A",UA,"-D","-","-w","\n__STATUS__%{http_code}","--max-time",str(timeout),url],
-                           capture_output=True,timeout=timeout+5)
-        txt=out.stdout.decode("utf-8","ignore")
-        body,_,st=txt.rpartition("\n__STATUS__")
-        headers={}
-        if "\r\n\r\n" in body:
-            head,body=body.rsplit("\r\n\r\n",1) if body.startswith("HTTP/") else ("",body)
-            # last header block only
-            blocks=[b for b in txt.split("\r\n\r\n") if b.startswith("HTTP/")]
-            if blocks:
-                for line in blocks[-1].splitlines()[1:]:
-                    if ":" in line:
-                        k,v=line.split(":",1); headers[k.strip()]=v.strip()
-                body=txt.split("\r\n\r\n")[-1].rpartition("\n__STATUS__")[0]
-        return {"url":url,"status":int(st or 0),"headers":headers,"body":body,"ms":round((time.time()-t0)*1000)}
+        out = subprocess.run(["curl", "-sL", "-A", UA, "-D", "-", "-w", "\n__META__%{http_code} %{url_effective}",
+                              "--max-time", str(timeout), url], capture_output=True, timeout=timeout+5)
+        txt, _, meta = out.stdout.decode("utf-8", "ignore").rpartition("\n__META__")
+        status, _, final = meta.partition(" ")
+        headers = {}
+        # skip every header block (redirects, proxy CONNECT); keep the last one
+        while txt.startswith("HTTP/"):
+            m = re.search(r"\r?\n\r?\n", txt)
+            if not m: break
+            head, txt = txt[:m.start()], txt[m.end():]
+            headers = {k.strip(): v.strip() for k, v in
+                       (line.split(":", 1) for line in head.splitlines()[1:] if ":" in line)}
+        return {"url": final or url, "status": int(status or 0), "headers": headers, "body": txt,
+                "ms": round((time.time()-t0)*1000)}
     except Exception as e:
-        return {"url":url,"status":0,"headers":{},"body":"","ms":round((time.time()-t0)*1000),"error":str(e)}
+        return {"url": url, "status": 0, "headers": {}, "body": "", "ms": round((time.time()-t0)*1000), "error": str(e)}
 
 def _fetch_urllib(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*", "Accept-Encoding": "identity"})
     t0 = time.time()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
+            partial = False
             try: body = r.read(2_000_000)
-            except Exception as e: body = getattr(e, "partial", b"") or b""
-            return {"url": r.geturl(), "status": r.status, "headers": dict(r.headers),
+            except Exception as e: body, partial = getattr(e, "partial", b"") or b"", True
+            return {"url": r.geturl(), "status": r.status, "headers": dict(r.headers), "partial": partial,
                     "body": body.decode("utf-8", "ignore"), "ms": round((time.time()-t0)*1000)}
     except urllib.error.HTTPError as e:
         return {"url": url, "status": e.code, "headers": dict(e.headers or {}),
@@ -54,48 +56,92 @@ def _fetch_urllib(url, timeout=20):
         return {"url": url, "status": 0, "headers": {}, "body": "", "ms": round((time.time()-t0)*1000), "error": str(e)}
 
 class P(HTMLParser):
+    SKIP = ("script", "style", "noscript", "template", "svg")
     def __init__(self):
         super().__init__(); self.title=""; self._t=False; self.meta={}; self.links=[]
-        self.h1=[]; self.h2=0; self.imgs=0; self.imgs_no_alt=0; self.jsonld=[]; self._j=False; self._jb=""
-        self.text=[]; self.canonical=""; self.lang=""
+        self.h1=[]; self._h1=False; self.h2=0; self.imgs=0; self.imgs_no_alt=0; self.jsonld=[]; self._j=False; self._jb=""
+        self.text=[]; self.canonical=""; self.lang=""; self._skip=[]
     def handle_starttag(self, tag, attrs):
-        a=dict(attrs)
+        a={k: v or "" for k, v in attrs}
         if tag=="html": self.lang=a.get("lang","")
-        if tag=="title": self._t=True
+        if tag=="title" and "svg" not in self._skip: self._t=True
         if tag=="meta":
             k=a.get("name") or a.get("property")
             if k: self.meta[k.lower()]=a.get("content","")
-        if tag=="link" and a.get("rel")=="canonical": self.canonical=a.get("href","")
+        if tag=="link" and "canonical" in a.get("rel","").lower().split(): self.canonical=a.get("href","")
         if tag=="a" and a.get("href"): self.links.append(a["href"])
-        if tag=="h1": self._h1=True
+        if tag=="h1": self._h1=True; self.h1.append("")
         if tag=="h2": self.h2+=1
         if tag=="img":
             self.imgs+=1
-            if not a.get("alt"): self.imgs_no_alt+=1
-        if tag=="script" and a.get("type")=="application/ld+json": self._j=True; self._jb=""
+            # alt="" is the correct markup for decorative images; only a missing alt counts
+            if "alt" not in a: self.imgs_no_alt+=1
+            elif self._h1: self.h1[-1]+=a["alt"]
+        if tag=="script" and a.get("type","").lower()=="application/ld+json": self._j=True; self._jb=""
+        if tag in self.SKIP: self._skip.append(tag)
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag in self.SKIP: self._skip.pop()
     def handle_endtag(self, tag):
         if tag=="title": self._t=False
-        if tag=="h1": self._h1=False
+        if tag=="h1" and self._h1:
+            self._h1=False; self.h1[-1]=" ".join(self.h1[-1].split())
         if tag=="script" and self._j:
             self._j=False
             try: self.jsonld.append(json.loads(self._jb))
             except Exception: self.jsonld.append({"_invalid": True})
+        if tag in self._skip:
+            del self._skip[len(self._skip)-1-self._skip[::-1].index(tag):]
     def handle_data(self, d):
-        if self._t: self.title+=d
-        if getattr(self,"_h1",False): self.h1.append(d.strip())
         if self._j: self._jb+=d
+        if self._t: self.title+=d; return
+        if self._skip: return
+        if self._h1: self.h1[-1]+=d
         if d.strip(): self.text.append(d.strip())
+
+def robots_blocks(robots, bot):
+    """True if robots.txt disallows the whole site for this bot (its own group, else '*')."""
+    groups, agents, in_rules = {}, [], False
+    for line in robots.splitlines():
+        key, sep, value = line.split("#", 1)[0].partition(":")
+        if not sep: continue
+        key, value = key.strip().lower(), value.strip()
+        if key=="user-agent":
+            if in_rules: agents, in_rules = [], False
+            agents.append(value.lower()); groups.setdefault(value.lower(), [])
+        elif key in ("allow", "disallow"):
+            in_rules=True
+            for a in agents: groups[a].append((key, value))
+    rules=groups.get(bot.lower(), groups.get("*", []))
+    return any(k=="disallow" and v in ("/", "/*") for k, v in rules) and ("allow", "/") not in rules
+
+def _host(netloc):
+    return netloc.lower().removeprefix("www.")
+
+class AuditError(Exception):
+    pass
 
 def audit(url):
     if not url.startswith("http"): url="https://"+url
     base=urllib.parse.urlparse(url); origin=f"{base.scheme}://{base.netloc}"
     home=fetch(url); p=P()
+    if not 200 <= home["status"] < 300:
+        why = f"HTTP {home['status']}" if home["status"] else home.get("error", "no response")
+        raise AuditError(f"could not audit {url}: {why}")
+    base=urllib.parse.urlparse(home["url"]); origin=f"{base.scheme}://{base.netloc}"
     try: p.feed(home["body"])
     except Exception: pass
     robots=fetch(origin+"/robots.txt"); sitemap=fetch(origin+"/sitemap.xml"); llms=fetch(origin+"/llms.txt")
-    host=base.netloc
-    internal=[l for l in p.links if l.startswith("/") or host in l]
-    external=[l for l in p.links if l.startswith("http") and host not in l]
+    host=_host(base.netloc)
+    internal, external = [], []
+    for href in p.links:
+        try: u=urllib.parse.urlparse(urllib.parse.urljoin(home["url"], href))
+        except ValueError: continue
+        if href.startswith("#") or u.scheme not in ("http", "https"): continue
+        (internal if _host(u.netloc)==host else external).append(href)
+    robots_txt=robots["body"] if robots["status"]==200 else ""
+    declared=re.findall(r"^\s*sitemap:\s*(\S+)", robots_txt, re.I|re.M)
+    if declared and declared[0] != origin+"/sitemap.xml": sitemap=fetch(declared[0])
     words=len(" ".join(p.text).split())
     schema_types=[]
     for j in p.jsonld:
@@ -118,15 +164,19 @@ def audit(url):
     c("Robots meta indexable", "noindex" not in p.meta.get("robots","").lower(), p.meta.get("robots","(none)"), "Remove noindex if launch ready")
     c("Open Graph", bool(p.meta.get("og:title") and p.meta.get("og:image")), p.meta.get("og:title","missing"), "Add og:title/description/image")
     c("Twitter card", bool(p.meta.get("twitter:card")), p.meta.get("twitter:card","missing"), "Add twitter:card")
-    c("One H1", len([h for h in p.h1 if h])==1, f"{len(p.h1)}: {p.h1[:2]}", "Exactly one clear H1")
+    h1=[h for h in p.h1 if h]
+    c("One H1", len(h1)==1, f"{len(h1)}: {h1[:2]}", "Exactly one clear H1")
     c("H2 structure", p.h2>=2, f"{p.h2} H2", "Add H2 sections matching search intent")
     c("JSON-LD schema", bool(schema_types) and "INVALID" not in schema_types, ", ".join(schema_types) or "none", "Add WebSite/Organization/FAQ schema matching real content")
     c("robots.txt", robots["status"]==200, str(robots["status"]), "Add robots.txt with sitemap line")
-    c("Sitemap in robots", "sitemap" in robots["body"].lower(), "yes" if "sitemap" in robots["body"].lower() else "no", "Add Sitemap: line to robots.txt")
-    c("sitemap.xml", sitemap["status"]==200 and "<url" in sitemap["body"], f"status {sitemap['status']}, urls {sitemap['body'].count('<url>')}", "Publish sitemap.xml")
-    c("llms.txt (AI visibility)", llms["status"]==200 and len(llms["body"])>50, f"status {llms['status']}", "Add llms.txt: what site is + key pages")
+    c("Sitemap in robots", declared, "yes" if declared else "no", "Add Sitemap: line to robots.txt")
+    is_index="<sitemapindex" in sitemap["body"]
+    c("sitemap.xml", sitemap["status"]==200 and (is_index or "<urlset" in sitemap["body"]),
+      f"status {sitemap['status']}, " + (f"index of {sitemap['body'].count('<sitemap>')} sitemaps" if is_index else f"urls {sitemap['body'].count('<url>')}"), "Publish sitemap.xml")
+    is_html=llms["body"].lstrip().lower().startswith(("<!doctype", "<html"))
+    c("llms.txt (AI visibility)", llms["status"]==200 and len(llms["body"])>50 and not is_html, f"status {llms['status']}"+(" (HTML page, not llms.txt)" if is_html else ""), "Add llms.txt: what site is + key pages")
     ai_bots=["GPTBot","OAI-SearchBot","PerplexityBot","ClaudeBot","Google-Extended"]
-    blocked=[b for b in ai_bots if re.search(rf"user-agent:\s*{re.escape(b)}[^#]*?disallow:\s*/\s*$", robots["body"], re.I|re.M|re.S)]
+    blocked=[b for b in ai_bots if robots_blocks(robots_txt, b)]
     c("AI search bots not blocked", not blocked, "blocked: "+", ".join(blocked) if blocked else "none blocked", "Allow OAI-SearchBot/PerplexityBot for AI citations")
     c("Image alt text", p.imgs==0 or p.imgs_no_alt==0, f"{p.imgs} imgs, {p.imgs_no_alt} no alt", "Add descriptive alt")
     c("Internal links", len(internal)>=3, f"{len(internal)} internal / {len(external)} external", "Link key pages with descriptive anchors")
@@ -188,12 +238,21 @@ def main():
     k=sub.add_parser("keywords"); k.add_argument("seed"); k.add_argument("--lang",default="en")
     cl=sub.add_parser("cluster"); cl.add_argument("keywords",nargs="+")
     args=ap.parse_args()
+    # Windows consoles may not be UTF-8; don't crash on the report's emoji
+    if hasattr(sys.stdout, "reconfigure"): sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if args.cmd=="audit":
-        r=audit(args.url); md=report_md(r)
-        if args.out: open(args.out,"w").write(md)
+        try: r=audit(args.url)
+        except AuditError as e: sys.exit(f"pixelrank: {e}")
+        md=report_md(r)
+        if args.out:
+            with open(args.out,"w",encoding="utf-8") as f: f.write(md)
         print(json.dumps(r,indent=2,ensure_ascii=False) if args.json else md)
     elif args.cmd=="compare":
-        rows=[audit(u) for u in args.urls]
+        rows=[]
+        for u in args.urls:
+            try: rows.append(audit(u))
+            except AuditError as e: print(f"pixelrank: {e}", file=sys.stderr)
+        if not rows: sys.exit(1)
         print("| Site | Score | Words | Schema | Fixes |"); print("|---|---:|---:|---|---:|")
         for r in rows: print(f"| {r['url']} | {r['score']} | {r['words']} | {', '.join(r['schema']) or '-'} | {len(r['fixes'])} |")
         for r in rows: print("\n"+report_md(r))

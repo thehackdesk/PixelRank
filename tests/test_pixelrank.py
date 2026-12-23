@@ -71,5 +71,67 @@ class TestPixelRank(unittest.TestCase):
         lowered = [k.lower() for k in kws]
         self.assertEqual(len(lowered), len(set(lowered)))
 
+def run_audit(home="", robots="", sitemap="", llms="", status=200, final=None):
+    def fake(url, timeout=20):
+        if url.endswith("/robots.txt"): body = robots
+        elif url.endswith(".xml"): body = sitemap
+        elif url.endswith("/llms.txt"): body = llms
+        else: return {"url": final or url, "status": status, "headers": {}, "body": home, "ms": 100}
+        return {"url": url, "status": 200, "headers": {}, "body": body, "ms": 100}
+    with patch.object(pixelrank, "fetch", side_effect=fake):
+        return pixelrank.audit("http://example.com")
+
+def check(report, name):
+    return next(c for c in report["checks"] if c["check"].startswith(name))
+
+class TestRegressions(unittest.TestCase):
+    def test_nested_h1_counts_once(self):
+        self.assertTrue(check(run_audit("<h1>Hello <span>World</span></h1>"), "One H1")["pass"])
+
+    def test_script_and_style_are_not_words(self):
+        r = run_audit("<style>a { color: red }</style><script>var a = 1;</script><p>hi</p>")
+        self.assertEqual(r["words"], 1)
+
+    def test_svg_title_ignored(self):
+        self.assertEqual(run_audit("<title>Home</title><svg><title>icon</title></svg>")["title"], "Home")
+
+    def test_empty_meta_does_not_crash(self):
+        run_audit('<meta name="robots" content><link rel><a href>x</a>')
+
+    def test_robots_groups(self):
+        other = "User-agent: GPTBot\nAllow: /\n\nUser-agent: BadBot\nDisallow: /\n"
+        self.assertFalse(pixelrank.robots_blocks(other, "GPTBot"))
+        self.assertTrue(pixelrank.robots_blocks("User-agent: *\nDisallow: /\n", "GPTBot"))
+        shared = "User-agent: GPTBot\nUser-agent: ClaudeBot\nDisallow: /\n"
+        self.assertTrue(pixelrank.robots_blocks(shared, "GPTBot"))
+
+    def test_sitemap_index_passes(self):
+        r = run_audit(sitemap="<sitemapindex><sitemap><loc>x</loc></sitemap></sitemapindex>")
+        self.assertTrue(check(r, "sitemap.xml")["pass"])
+
+    def test_html_llms_txt_fails(self):
+        r = run_audit(llms="<!doctype html><html>" + "not found " * 10)
+        self.assertFalse(check(r, "llms.txt")["pass"])
+
+    def test_link_classification(self):
+        r = run_audit('<a href="about.html">a</a><a href="//cdn.other.com/x">b</a>'
+                      '<a href="mailto:a@example.com">c</a><a href="#top">d</a>')
+        self.assertEqual((r["internal_links"], r["external_links"]), (1, 1))
+
+    def test_redirect_to_https_passes(self):
+        self.assertTrue(check(run_audit(final="https://example.com/"), "HTTPS")["pass"])
+
+    def test_unreachable_site_raises(self):
+        for status in (0, 403, 500):
+            with self.assertRaises(pixelrank.AuditError):
+                run_audit(status=status)
+
+    def test_good_fetch_does_not_call_curl(self):
+        ok = {"url": "u", "status": 200, "headers": {}, "body": "x", "ms": 1}
+        with patch.object(pixelrank, "_fetch_urllib", return_value=ok), \
+             patch.object(pixelrank, "_fetch_curl") as curl:
+            pixelrank.fetch("u")
+        curl.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
